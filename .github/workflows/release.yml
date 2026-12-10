@@ -1,0 +1,50 @@
+name: Build Offline Reader
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify zero network references in Program.cs
+        shell: pwsh
+        run: |
+          $src = Get-Content -Raw -Path "Program.cs"
+          if ($src -match "System\.Net|HttpClient|WebClient|WebRequest|Socket") {
+            throw "Unexpected network reference found in Program.cs!"
+          }
+
+      - name: Compile HD2_Ticket_Offline.exe
+        shell: cmd
+        run: |
+          mkdir dist
+          C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /platform:x64 /target:winexe /optimize+ /out:dist\HD2_Ticket_Offline.exe Program.cs
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash -Path "dist\HD2_Ticket_Offline.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$h  HD2_Ticket_Offline.exe" | Set-Content -Path "dist\SHA256SUMS.txt" -Encoding ASCII
+          Get-Content "dist\SHA256SUMS.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hd2-ticket-offline-win64
+          path: dist/*
+
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/HD2_Ticket_Offline.exe
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
